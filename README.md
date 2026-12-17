@@ -4,10 +4,11 @@ An English-language, case-based practice bank for Human Anatomy & Physiology I. 
 
 ## Run or publish
 
-- **Standalone:** Open `BIOL-2401-Applied-Question-Bank.html` in a browser. The question interface works offline; the linked course slides require internet.
-- **Source:** Run `python3 -m http.server 8080 --directory site` and open `http://localhost:8080/`. No packages or build are required to serve the checked-in site.
-- **Netlify:** Import this GitHub repo, leave the build command blank, set publish directory to `site` (also in `netlify.toml`), and preview before publishing. No environment variables needed.
-- **Checks:** `npm test` runs the state and CSV tests without installing packages. The optional Playwright browser test takes `PREVIEW_URL` or a standalone HTML, plus `PLAYWRIGHT_MODULE` and `CHROME_PATH` if needed.
+This repository contains the tested **single-file edition** (`index.html`), with all HTML, CSS, JavaScript, assets and 1,807 questions embedded. It is the same standalone file delivered to the instructor.
+
+- **Preview:** Download and open `index.html` in your browser. The linked course slides require internet.
+- **Netlify:** Import this repo, leave build command blank, and publish the repository root (`.`). This is set in `netlify.toml`.
+- **Modular source:** The separately delivered Netlify Source ZIP is the editable edition, with chapter JSON, separate CSS/JS, course coverage, and tests. If deploying that edition, import the ZIP's source into a repository and publish its `site` directory instead.
 
 ## Use
 
@@ -22,8 +23,8 @@ Extended timings are available for practice accommodations. This browser-only ap
 ## Instructional design and maintenance
 
 - Assessed knowledge comes from the [published BIOL 2401 course app](https://dr-garcia-anatomy-and-physiology-1.netlify.app/). The clinical and everyday vignettes are original practice scenarios, not copied graded or official NCLEX items. They are not treatment guidance.
-- Each `site/data/chXX.json` row has an ID, chapter, SLO, precise slide ID, Bloom level, one short stem, four options, a zero-based correct option, and a written explanation. On launch, the linked question bank rotates fixed answer positions; a learner can also shuffle choices per session.
+- In the modular edition, each `site/data/chXX.json` row has an ID, chapter, SLO, precise slide ID, Bloom level, one short stem, four options, a zero-based correct option, and a written explanation. On launch, the linked question bank rotates fixed answer positions; a learner can also shuffle choices per session.
 - `Create` is explicitly labeled **design selection**. Choosing a proposed model, plan, or demonstration does not demonstrate the ability to create original work. To measure true creation, use a constructed response or performance task.
-- `coverage.json` records item counts, Bloom and SLO coverage, and SHA-256 hashes of the course slide and objective modules used. Exact source mappings and item format were checked automatically; faculty review remains appropriate before using any item for grades. Source slide modules are not redistributed in the public site.
-- To revalidate against live slides and rebuild the optional standalone HTML, use Node.js with curl installed, then run `node refresh-course-snapshot.mjs && node build.mjs --standalone`. Review changed course titles, slide IDs, and teaching content before accepting updates. These scripts do not modify the course app.
+- The modular edition's `coverage.json` records item counts, Bloom and SLO coverage, and SHA-256 hashes of the course slide and objective modules used. Exact source mappings and item format were checked automatically; faculty review remains appropriate before using any item for grades. Source slide modules are not redistributed in the public site.
+- In the modular edition, to revalidate against live slides and rebuild the optional standalone HTML, use Node.js with curl installed, then run `node refresh-course-snapshot.mjs && node build.mjs --standalone`. Review changed course titles, slide IDs, and teaching content before accepting updates. These scripts do not modify the course app.
 - Lone Star colors and supplied North Harris logo follow the [LSC Brand & Logo Styleguide](https://www.lonestar.edu/college-departments/marketing-communications/brand-and-logo-styleguide.htm). The supplied portrait and logo appear in the footer only.
