@@ -1,0 +1,6 @@
+dist/
+netlify/functions/lib/runtime.mjs
+.env
+.env.*
+.netlify/
+node_modules/
