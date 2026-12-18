@@ -13,6 +13,7 @@
 @media print{.mast,.modes,footer,.actions,.intro,.skip{display:none}.card{box-shadow:none}.wrap{width:100%}}
 #panel{scroll-margin:1rem}#intro[hidden]~#panel{padding-top:1rem}.choice.correct:has(input:checked){background:var(--goodbg)}.choice.incorrect:has(input:checked){background:var(--badbg)}
 
+.faculty-form{max-width:28rem}.faculty-form input{display:block;width:100%;padding:.65rem;border:1px solid #8499ac;border-radius:8px;margin:.4rem 0 .8rem;min-height:44px}.faculty-form label{font-weight:700}.admin-err{color:#94082f;font-weight:700}
 </style>
 
 
@@ -34,7 +35,7 @@
 <nav class="modes" id="modes" aria-label="Practice tools">
 <button type="button" data-mode="study" aria-pressed="true"><span>01</span> Study Mode</button>
 <button type="button" data-mode="exam" aria-pressed="false"><span>02</span> Exam Mode</button>
-<button type="button" data-mode="builder" aria-pressed="false"><span>03</span> Exam Builder</button>
+<button type="button" data-mode="builder" aria-pressed="false"><span aria-hidden="true">🔒</span> Exam Builder</button>
 </nav>
 <div id="announce" class="sr-only" role="status" aria-live="polite"></div>
 <div id="panel" tabindex="-1"></div>
@@ -152,34 +153,7 @@ globalThis.BIOL2401_BANK = {"chapters":[{"n":1,"title":"Introduction to Human An
         missed:this.items.filter(item => item.answer !== item.q.answer)};
     }
   }
-  // RFC 4180 quoting plus UTF-8 BOM (matches the instructor's existing import sample).
-  const csvCell = v => {
-    const s = String(v ?? '');
-    return /["\r\n,]/.test(s) || s.trim() !== s ? '"' + s.replace(/"/g,'""') + '"' : s;
-  };
-  function csv(rows) { return '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n'; }
-  function brightspace(paper, includeFeedback = true) {
-    const rows = [];
-    function row(...vals) { rows.push(Array.from({length:5},(_,i)=>vals[i] ?? '')); }
-    for (const {q,order} of paper) {
-      row('NewQuestion','MC'); row('ID',q.id); row('Title',q.id + ' | SLO ' + q.slo);
-      row('QuestionText',q.stem); row('Points',1);
-      order.forEach(i => row('Option', i===q.answer ? 100 : 0, q.options[i]));
-      if (includeFeedback) row('Feedback',q.rationale + ' Course review: ' + source(q));
-      row();
-    }
-    return csv(rows);
-  }
-  // Instructor audit sheet; protect leading formula characters in spreadsheet programs.
-  const cellSafe = v => /^[\s]*[=+@\-]/.test(String(v)) ? "'" + v : v;
-  function reviewCsv(paper) {
-    return csv([
-      ['ID','Chapter','SLO','Bloom','Stem','A','B','C','D','Correct option','Rationale','Course slide'],
-      ...paper.map(({q,order}) => [q.id,q.chapter,q.slo,q.bloom,q.stem,
-        ...order.map(i=>q.options[i]),'ABCD'[order.indexOf(q.answer)],q.rationale,source(q)].map(cellSafe))
-    ]);
-  }
-  globalThis.QuestionEngine = {BLOOM,base,source,shuffle,select,sample,choices,balanceFixedOrder,Session,brightspace,reviewCsv};
+  globalThis.QuestionEngine = {BLOOM,base,source,shuffle,select,sample,choices,balanceFixedOrder,Session};
 })();
 
 </script>
@@ -226,7 +200,87 @@ globalThis.BIOL2401_BANK = {"chapters":[{"n":1,"title":"Introduction to Human An
   const button = (id,text,secondary=false,disabled=false) => '<button id="'+id+'" class="btn'+(secondary?' secondary':'')+'" type="button"'+(disabled?' disabled':'')+'>'+text+'</button>';
   stats.innerHTML='<span>'+fmt(questions.length)+' questions</span><span>'+chapters.length+' chapters</span><span>Four choices · 60-second default</span>';
   function chapterCheck(c) { return '<label><input type="checkbox" name="chapter" value="'+c.n+'" '+(config.chapters.includes(c.n)?'checked':'')+'><span><b>'+num(c.n)+'</b> &nbsp;'+esc(c.title)+'</span></label>'; }
+  const appPath='/api/faculty';
+  const byId=new Map(questions.map(q=>[q.id,q]));
+  let signedIn=false, gateIteration=0;
+  const paperPayload=()=>paper.map(({q,order})=>({id:q.id,order}));
+  const fromRow=({id,order})=>({q:byId.get(id),order});
+  async function facultyApi(data, expectCsv=false) {
+    if(location.protocol==='file:')throw Error('Faculty sign-in is only available on the deployed Netlify app.');
+    let response;
+    try{
+      response=await fetch(appPath,data?{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store'}:{credentials:'same-origin',cache:'no-store'});
+    }catch{throw Error('Could not reach faculty sign-in. Try again on the deployed Netlify app.');}
+    if(response.status===429)throw Error('Too many requests. Wait a minute and try again.');
+    if(!response.ok){
+      const value=await response.json().catch(()=>({}));
+      const error=Error(value.error||'Faculty access is only available on the configured Netlify app.');
+      error.status=response.status;throw error;
+    }
+    if(expectCsv){
+      if(!response.headers.get('content-type')?.startsWith('text/csv'))throw Error('CSV download did not return a CSV file.');
+      return response.blob();
+    }
+    try{return await response.json();}catch{throw Error('Faculty access is only available on the configured Netlify app.');}
+  }
+  function renderGate(message='') {
+    stopTimer(); frame();
+    for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.mode==='builder'));
+    if(location.protocol==='file:'){
+      panel.innerHTML='<section class="card"><p class="kicker">FACULTY ONLY</p><h2 tabindex="-1">Exam Builder</h2><p>Faculty sign-in is only available on the deployed Netlify app. Study and Exam Mode still work in this file.</p></section>';
+      focusHead();return;
+    }
+    panel.innerHTML='<section class="card"><p class="kicker">FACULTY ONLY</p><h2 tabindex="-1">Exam Builder sign-in</h2><p class="muted">Enter the faculty password to create or export exams. Students can use Study and Exam Mode without a password.</p><form class="faculty-form" method="post"><label for="faculty-password">Faculty password</label><input id="faculty-password" type="password" autocomplete="current-password" maxlength="256" required><button class="btn" type="submit">Sign in</button><p id="faculty-error" class="admin-err" role="status"></p></form></section>';
+    control('faculty-error').textContent=message;
+    const form=panel.querySelector('form'), password=control('faculty-password');
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      const button=form.querySelector('button');button.disabled=true;
+      const value=password.value;
+      password.value='';
+      try{
+        await facultyApi({action:'login',password:value});signedIn=true;
+        if(mode==='builder')renderSetup(true);
+      }catch(error){
+        if(mode==='builder'&&form.isConnected){
+          control('faculty-error').textContent=error.message;
+          password.focus();
+        }
+      }finally{button.disabled=false;}
+    };
+    focusHead();
+  }
+  async function openFaculty() {
+    const iteration=++gateIteration;
+    renderGate();
+    if(location.protocol==='file:')return;
+    try{
+      const state=await facultyApi();
+      if(iteration!==gateIteration||mode!=='builder')return;
+      signedIn=state.signedIn===true;
+      if(signedIn)renderSetup(true);
+    }catch(error){
+      if(iteration===gateIteration&&mode==='builder'&&control('faculty-error'))
+        control('faculty-error').textContent=error.message;
+    }
+  }
+  async function signOut() {
+    try{await facultyApi({action:'logout'});}
+    catch(error){liveSay('Could not sign out. '+error.message);return;}
+    signedIn=false;paper=null;
+    if(mode==='builder')renderGate('Signed out.');
+  }
+  function facultyFailure(error, statusId) {
+    if(error.status===401){
+      signedIn=false;paper=null;
+      if(mode==='builder')renderGate('Your faculty session ended. Sign in again.');
+    }else if(mode==='builder'){
+      const status=control(statusId);if(status)status.textContent=error.message;
+      liveSay(error.message);
+    }
+  }
   function renderSetup(focus = false) {
+    if(mode==='builder'&&!signedIn){renderGate();return;}
     stopTimer(); frame(); session=null;
     for (const b of nav.querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
     const title={study:'Build your study session',exam:'Set up a practice exam',builder:'Build a Brightspace exam'}[mode];
@@ -238,7 +292,7 @@ globalThis.BIOL2401_BANK = {"chapters":[{"n":1,"title":"Introduction to Human An
     const objectives = config.chapters.length===1 ? chapter(config.chapters[0]).objectives : {};
     panel.innerHTML='<section class="card"><p class="kicker">'+{study:'PRACTICE & LEARN',exam:'TIMED PRACTICE',builder:'FACULTY TOOL'}[mode]+'</p><h2 tabindex="-1">'+title+'</h2><p class="muted">'+desc+'</p><div class="setup"><fieldset><legend>Chapters</legend><div class="inline-actions">'+button('all','Select all',true)+button('none','Clear',true)+'</div><div class="checklist">'+chapters.map(chapterCheck).join('')+'</div></fieldset><div class="stack"><fieldset><legend>Bloom levels</legend>'+E.BLOOM.map(level=>'<label class="checkline"><input type="checkbox" name="level" value="'+level+'" '+(config.levels.includes(level)?'checked':'')+'>'+esc(label(level))+'</label>').join('')+'</fieldset><label class="field" for="slo">Learning objective</label><select id="slo" '+(Object.keys(objectives).length?'':'disabled')+'><option value="">'+(Object.keys(objectives).length?'All objectives':'Select one chapter to filter')+'</option>'+Object.entries(objectives).map(([id,o])=>'<option value="'+id+'" '+(config.slo===id?'selected':'')+'>'+id+' · '+esc(o.title)+'</option>').join('')+'</select><label class="field" for="count">Number of questions</label><input id="count" type="number" inputmode="numeric" min="1" step="1" value="'+config.count+'"><label class="checkline"><input type="checkbox" id="balanced" '+(config.balanced?'checked':'')+'> Spread across chapters and levels</label><label class="checkline"><input type="checkbox" id="mixed" '+(config.mixed?'checked':'')+'> Shuffle answer choices</label>'+
       (mode==='builder'?'':'<label class="field" for="seconds">Time per question</label><select id="seconds" aria-describedby="accommodation">'+[60,90,120,180,600].map(s=>'<option value="'+s+'" '+(s===config.seconds?'selected':'')+'>'+s+' seconds'+(s===60?' (default)':'')+'</option>').join('')+'</select><p class="hint" id="accommodation">Extended timing is available for practice accommodations.</p>')+
-      '</div></div><p class="status" id="available" role="status"></p><div class="actions">'+button('go',mode==='builder'?'Generate exam':mode==='exam'?'Start exam':'Start studying')+'</div><details class="divider"><summary>About the questions</summary><p class="hint">Original short cases for BIOL 2401, inspired by NCLEX clinical reasoning, not official NCLEX items. “Create” items ask you to choose a design, model, or plan. A four-option item cannot measure your ability to produce an original work. This app is for practice, not secure testing.</p></details></section>';
+      '</div></div><p class="status" id="available" role="status"></p><div class="actions">'+button('go',mode==='builder'?'Generate exam':mode==='exam'?'Start exam':'Start studying')+(mode==='builder'?button('logout','Sign out',true):'')+'</div><p id="setup-error" class="admin-err" role="status"></p><details class="divider"><summary>About the questions</summary><p class="hint">Original short cases for BIOL 2401, inspired by NCLEX clinical reasoning, not official NCLEX items. “Create” items ask you to choose a design, model, or plan. A four-option item cannot measure your ability to produce an original work. This app is for practice, not secure testing.</p></details></section>';
     function update() {
       const pool=E.select(questions,config);
       const count=control('count');
@@ -261,9 +315,20 @@ globalThis.BIOL2401_BANK = {"chapters":[{"n":1,"title":"Introduction to Human An
     control('mixed').onchange=e=>config.mixed=e.target.checked;
     control('balanced').onchange=e=>config.balanced=e.target.checked;
     if(control('seconds')) control('seconds').onchange=e=>config.seconds=+e.target.value;
-    control('go').onclick=()=>{
+    if(control('logout'))control('logout').onclick=signOut;
+    control('go').onclick=async ()=>{
+      if (mode==='builder') {
+        const go=control('go');go.disabled=true;
+        try{
+          const result=await facultyApi({action:'generate',blueprint:config});
+          if(mode==='builder'&&go.isConnected){
+            paper=result.paper.map(fromRow);paperIndex=0;feedbackOn=true;renderBuilder();
+          }
+        }catch(error){facultyFailure(error,'setup-error');}
+        finally{if(go.isConnected)update();}
+        return;
+      }
       const items = E.sample(E.select(questions,config),config.count,config.balanced);
-      if (mode==='builder') {paper=items.map(q=>({q,order:E.choices(q,config.mixed)})); paperIndex=0; feedbackOn=true; renderBuilder(); return;}
       session = new E.Session({mode,questions:items,mixed:config.mixed,seconds:config.seconds,now:elapsed()});
       renderQuestion();
     };
@@ -346,36 +411,49 @@ globalThis.BIOL2401_BANK = {"chapters":[{"n":1,"title":"Introduction to Human An
     control('next').onclick=()=>{reviewIndex++;renderReview();};
     control('back').onclick=renderResults;focusHead();
   }
-  function download(name, value) {
-    const link=document.createElement('a');
-    const url=URL.createObjectURL(new Blob([value],{type:'text/csv;charset=utf-8'}));
-    link.href=url; link.download=name; document.body.append(link); link.click(); link.remove();
-    setTimeout(()=>URL.revokeObjectURL(url),1000);
-    liveSay(name+' downloaded.');
+  async function download(kind) {
+    const id=kind==='audit'?'audit':'d2l', b=control(id);
+    b.disabled=true;
+    try{
+      const blob=await facultyApi({action:'download',kind,feedback:feedbackOn,paper:paperPayload()},true);
+      const name=kind==='audit'?'BIOL-2401-exam-audit.csv':'BIOL-2401-exam-brightspace.csv';
+      const link=document.createElement('a'), url=URL.createObjectURL(blob);
+      link.href=url;link.download=name;document.body.append(link);link.click();link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      liveSay(name+' downloaded.');
+    }catch(error){facultyFailure(error,'export-error');}
+    finally{b.disabled=false;}
   }
   function renderBuilder(preview = false) {
+    if(!signedIn||!paper){renderGate();return;}
     frame(true);
     const countBy = key => [...new Set(paper.map(({q})=>q[key]))].sort((a,b)=>typeof a==='number'?a-b:E.BLOOM.indexOf(a)-E.BLOOM.indexOf(b)).map(x=>'<span class="pill">'+esc(key==='chapter'?'CH '+num(x):label(x))+' · '+paper.filter(({q})=>q[key]===x).length+'</span>').join('');
     const item=paper[paperIndex];
-    panel.innerHTML='<section class="card"><p class="kicker">EXAM BUILDER · PREVIEW</p><h2 tabindex="-1">'+fmt(paper.length)+'-question exam</h2><p class="muted">Review the draft one item at a time. The two downloads preserve the same questions, choice order, and answer key.</p><div class="meta">'+countBy('chapter')+'</div><div class="meta divider">'+countBy('bloom')+'</div><details class="divider" '+(preview?'open':'')+'><summary>Review or replace individual items</summary><div class="actions">'+button('paper-prev','Previous item',true,paperIndex===0)+button('paper-next','Next item',true,paperIndex+1===paper.length)+'<span>'+ (paperIndex+1) +' of '+paper.length+'</span></div><div class="divider"><p class="kicker">'+esc(item.q.id)+'</p><div class="meta">'+meta(item.q)+'</div><h3 class="stem" id="paper-stem" tabindex="-1">'+esc(item.q.stem)+'</h3>'+options({...item,answer:item.q.answer},true)+rationale({...item,answer:item.q.answer})+'<div class="actions">'+button('replace','Replace item',true)+'</div><p class="hint" id="replace-status" role="status"></p></div></details><label class="checkline"><input type="checkbox" id="include-feedback" '+(feedbackOn?'checked':'')+'>Include written rationale and course link as Brightspace feedback</label><div class="actions">'+button('d2l','Download Brightspace CSV')+button('audit','Download audit CSV',true)+button('change','Edit blueprint',true)+'</div><p class="hint divider">Import in Brightspace via <b>Quizzes → Question Library → Import → Upload a File</b>. Configure pacing, page breaks, navigation and feedback release in Brightspace. The CSV does not apply those settings. <a href="https://community.d2l.com/brightspace/kb/articles/5039-import-questions-into-the-question-library" target="_blank" rel="noopener noreferrer">D2L import instructions</a>.</p></section>';
+    panel.innerHTML='<section class="card"><p class="kicker">EXAM BUILDER · PREVIEW</p><h2 tabindex="-1">'+fmt(paper.length)+'-question exam</h2><p class="muted">Review the draft one item at a time. The two downloads preserve the same questions, choice order, and answer key.</p><div class="meta">'+countBy('chapter')+'</div><div class="meta divider">'+countBy('bloom')+'</div><details class="divider" '+(preview?'open':'')+'><summary>Review or replace individual items</summary><div class="actions">'+button('paper-prev','Previous item',true,paperIndex===0)+button('paper-next','Next item',true,paperIndex+1===paper.length)+'<span>'+ (paperIndex+1) +' of '+paper.length+'</span></div><div class="divider"><p class="kicker">'+esc(item.q.id)+'</p><div class="meta">'+meta(item.q)+'</div><h3 class="stem" id="paper-stem" tabindex="-1">'+esc(item.q.stem)+'</h3>'+options({...item,answer:item.q.answer},true)+rationale({...item,answer:item.q.answer})+'<div class="actions">'+button('replace','Replace item',true)+'</div><p class="hint" id="replace-status" role="status"></p></div></details><label class="checkline"><input type="checkbox" id="include-feedback" '+(feedbackOn?'checked':'')+'>Include written rationale and course link as Brightspace feedback</label><div class="actions">'+button('d2l','Download Brightspace CSV')+button('audit','Download audit CSV',true)+button('change','Edit blueprint',true)+button('logout','Sign out',true)+'</div><p id="export-error" class="admin-err" role="status"></p><p class="hint divider">Import in Brightspace via <b>Quizzes → Question Library → Import → Upload a File</b>. Configure pacing, page breaks, navigation and feedback release in Brightspace. The CSV does not apply those settings. <a href="https://community.d2l.com/brightspace/kb/articles/5039-import-questions-into-the-question-library" target="_blank" rel="noopener noreferrer">D2L import instructions</a>.</p></section>';
     control('include-feedback').onchange=e=>feedbackOn=e.target.checked;
-    control('d2l').onclick=()=>download('BIOL-2401-exam-brightspace.csv',E.brightspace(paper,feedbackOn));
-    control('audit').onclick=()=>download('BIOL-2401-exam-audit.csv',E.reviewCsv(paper));
+    control('d2l').onclick=()=>download('d2l');
+    control('audit').onclick=()=>download('audit');
+    control('logout').onclick=signOut;
     control('change').onclick=()=>renderSetup(true);
     const move = delta => { paperIndex+=delta;renderBuilder(true); };
     control('paper-prev').onclick=()=>move(-1);
     control('paper-next').onclick=()=>move(1);
-    control('replace').onclick=()=>{
-      const original=item.q, used=new Set(paper.map(x=>x.q.id));
-      const spare=E.select(questions,config).filter(q=>!used.has(q.id)&&q.chapter===original.chapter&&q.bloom===original.bloom);
-      if(!spare.length){control('replace-status').textContent='No unused question in that chapter and Bloom level.';return;}
-      const q=E.shuffle(spare)[0]; paper[paperIndex]={q,order:E.choices(q,config.mixed)};
-      renderBuilder(true);
-      liveSay('Replaced with '+q.id+'.');
+    control('replace').onclick=async ()=>{
+      const replace=control('replace'), position=paperIndex;
+      replace.disabled=true;
+      try{
+        const result=await facultyApi({action:'replace',position,paper:paperPayload(),blueprint:config});
+        if(!replace.isConnected)return;
+        if(!result.item){control('replace-status').textContent='No unused question in that chapter and Bloom level.';return;}
+        paper[position]=fromRow(result.item);
+        renderBuilder(true);
+        liveSay('Replaced with '+result.item.id+'.');
+      }catch(error){facultyFailure(error,'replace-status');}
+      finally{replace.disabled=false;}
     };
     if(preview)control('paper-stem').focus(); else focusHead();
   }
-  for(const b of nav.querySelectorAll('button'))b.onclick=()=>{mode=b.dataset.mode;renderSetup(true);};
+  for(const b of nav.querySelectorAll('button'))b.onclick=()=>{mode=b.dataset.mode;gateIteration++;if(mode==='builder')openFaculty();else renderSetup(true);};
   renderSetup();
   }
 })();
