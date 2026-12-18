@@ -1,0 +1,13 @@
+import {readFile, writeFile, mkdir} from 'node:fs/promises';
+const html=await readFile(new URL('./index.html', import.meta.url),'utf8');
+const scripts=Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g),m=>m[1].trim());
+const bank=scripts.find(s=>s.startsWith('globalThis.BIOL2401_BANK = '));
+const engine=scripts.find(s=>s.includes('globalThis.QuestionEngine ='));
+if(!bank||!engine)throw Error('Cannot locate the question bank and engine.');
+const data=JSON.parse(bank.replace('globalThis.BIOL2401_BANK = ','').replace(/;$/,''));
+if(data.chapters.length!==12||data.questions.length<1800)throw Error('Missing question bank content.');
+await mkdir(new URL('./dist/',import.meta.url),{recursive:true});
+await mkdir(new URL('./netlify/functions/lib/',import.meta.url),{recursive:true});
+await writeFile(new URL('./dist/index.html',import.meta.url),html);
+await writeFile(new URL('./netlify/functions/lib/runtime.mjs',import.meta.url),engine+'\nexport const data = '+JSON.stringify(data)+';\nexport const E = globalThis.QuestionEngine;\n');
+console.log('Built student app and faculty function bundle.');
